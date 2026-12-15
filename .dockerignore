@@ -1,0 +1,12 @@
+**
+!backend/
+!backend/*.py
+!frontend/
+!frontend/*
+!tools/
+!tools/verified.csv
+!questions/
+!questions/*.jpg
+!package*.json
+!requirements.txt
+**/__pycache__
