@@ -1,0 +1,8 @@
+/check.py
+/tools/review/
+/tools/strip.png
+/tools/m*.json
+__pycache__/
+node_modules/
+.env
+.env.*
