@@ -1,3 +1,7 @@
+# GATEArena
+
+[Public hosting guide](PUBLIC.md) · [Local setup](FULLSTACK.md) · [Scoring audit](AUDIT.md)
+
 ## Full-stack version
 
 See [FastAPI and React setup](FULLSTACK.md) for accounts, PostgreSQL, local launch and importing results. The instructions below cover the original offline version.
@@ -13,4 +17,3 @@ Save & Next and Mark for Review & Next commit responses. The score is a practice
 The question images come from the supplied PDFs. Printed numbers can differ from the section palette. The 2015 key mappings are stored in keys.js. The 2017 paper has its GA block moved to the front. The 2026 scans omit worked solutions. Some older keys are hosted by third parties. For a disputed result, compare the paper with the linked source in the attempt report.
 
 Developer checks run with node test.cjs on this PC using Chrome and the bundled Playwright package in a temporary profile. To regenerate question images with the original downloads in place, run scan.py then build.py from the tools directory using Python with pypdfium2, Pillow and NumPy.
-

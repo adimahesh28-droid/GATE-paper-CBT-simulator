@@ -1,0 +1,8 @@
+{$GATE_DOMAIN} {
+    request_body {
+        max_size 2MB
+    }
+    reverse_proxy app:8000 {
+        header_up X-Arena-Client {remote_host}
+    }
+}

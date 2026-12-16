@@ -16,15 +16,22 @@ from sqlalchemy.orm import Session, declarative_base
 from sqlalchemy.orm.exc import StaleDataError
 from sqlalchemy.exc import IntegrityError
 
+from fastapi.exceptions import RequestValidationError
+from sqlalchemy import delete
+from . import public
+from .accounts import Accounts, Contact, MailRequest, Recovery, issue, consume
 from .scoring import ROOT, PAPERS, NAMES, valid, score
 
 data = Path(os.getenv('GATE_DATA', ROOT/'.runtime'))
 data.mkdir(parents=True,exist_ok=True)
-engine = create_engine(os.getenv('DATABASE_URL') or 'sqlite:///'+(data/'gate.db').as_posix(),pool_pre_ping=True)
+url=os.getenv('DATABASE_URL','').replace('postgresql://','postgresql+psycopg://',1)
+if url:
+    os.environ['DATABASE_URL']=url
+engine = create_engine(url or 'sqlite:///'+(data/'gate.db').as_posix(),pool_pre_ping=True)
 Base = declarative_base()
 hasher = PasswordHasher()
 secret = os.getenv('JWT_SECRET') or secrets.token_hex(32)
-secure = os.getenv('COOKIE_SECURE')=='1'
+secure = public.PUBLIC or os.getenv('COOKIE_SECURE')=='1'
 duration = 10800000
 
 def now():
@@ -76,19 +83,63 @@ class Attempt(Base):
 
 @asynccontextmanager
 async def lifespan(app):
+    public.validate()
+    Accounts.metadata.create_all(engine)
     Base.metadata.create_all(engine)
     yield
     engine.dispose()
 
-app=FastAPI(title='GATE CSE Practice',lifespan=lifespan)
+app=FastAPI(title='GATEArena',lifespan=lifespan,openapi_url=None if public.PUBLIC else '/openapi.json')
+
+@app.exception_handler(RequestValidationError)
+async def invalid(request, exc):
+    return JSONResponse({'detail':'Check your input and try again.'},422)
+
+@app.get('/health')
+def health():
+    with engine.connect() as conn:
+        conn.execute(select(1))
+    return {'status':'ok'}
+
+@app.get('/api/config')
+def config():
+    return dict(public=public.PUBLIC,contact=public.CONTACT,count=len(public.ALLOWED))
+
 
 @app.middleware('http')
 async def guard(request:Request,call_next):
+    if public.PUBLIC and request.url.path!='/health':
+        if request.headers.get('host')!=public.DOMAIN:
+            return JSONResponse({'detail':'Unexpected host'},400)
+        if request.method=='POST' and request.headers.get('origin')!='https://'+public.DOMAIN:
+            return JSONResponse({'detail':'Unexpected origin'},403)
+        ip=request.headers.get('x-arena-client') or request.client.host
+        if os.getenv('RENDER_EXTERNAL_HOSTNAME'):
+            ip=request.headers.get('x-forwarded-for','').split(',')[-1].strip() or request.client.host
+        if request.method=='POST':
+            length=request.headers.get('content-length','')
+            if not length.isdecimal() or int(length)>2000000:
+                return JSONResponse({'detail':'Invalid request size.'},413)
+        try:
+            path=request.url.path
+            if path in ('/api/auth','/api/reset','/api/code'):
+                public.limit(('account',ip),15,60)
+            if path=='/api/code':
+                public.limit(('send',ip),6,900)
+            if path.startswith('/api/'):
+                public.limit(('api',ip),240,60)
+        except HTTPException as exc:
+            return JSONResponse({'detail':exc.detail},429)
     if request.method=='POST' and request.headers.get('x-gate')!='1':
         return JSONResponse({'detail':'Missing application header'},403)
     response=await call_next(request)
     response.headers['Cache-Control']='no-store' if request.url.path.startswith('/api/') else 'no-cache'
     response.headers['X-Content-Type-Options']='nosniff'
+    response.headers['Referrer-Policy']='same-origin'
+    response.headers['X-Frame-Options']='DENY'
+    if public.PUBLIC:
+        response.headers['Content-Security-Policy']="default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+        response.headers['Strict-Transport-Security']='max-age=31536000'
     return response
 
 def db():
@@ -117,15 +168,71 @@ class Login(BaseModel):
     password:str=Field(min_length=8,max_length=128)
     signup:bool=False
 
+    email:str=Field(default='',max_length=254)
+    code:str=Field(default='',max_length=8)
+    agreed:bool=False
+
+@app.post('/api/code')
+def mail(form:MailRequest,s:Session=Depends(db)):
+    issue(s,form,secret,now())
+    commit(s)
+    return {'sent':True}
+
+@app.post('/api/reset')
+def reset(form:Recovery,s:Session=Depends(db)):
+    if not public.PUBLIC:
+        raise HTTPException(404)
+    consume(s,form.email,'reset',form.code,secret,now())
+    contact=s.get(Contact,form.email)
+    if not contact:
+        raise HTTPException(400,'No account is linked to this address.')
+    user=s.get(User,contact.owner)
+    user.password=hasher.hash(form.password)
+    user.session=None
+    commit(s)
+    return {'name':user.name}
+
+class DeleteRequest(BaseModel):
+    password:str=Field(min_length=8,max_length=128)
+
+@app.post('/api/delete')
+def remove_account(form:DeleteRequest,response:Response,uid=Depends(student),s:Session=Depends(db)):
+    user=s.get(User,uid)
+    if public.PUBLIC:
+        public.limit(('delete',uid),5,900)
+    try:
+        hasher.verify(user.password,form.password)
+    except VerifyMismatchError:
+        raise HTTPException(403,'Incorrect password.')
+    for model in (Attempt,Contact):
+        s.execute(delete(model).where(model.owner==uid))
+    s.delete(user)
+    commit(s)
+    response.delete_cookie('gate')
+    return {}
+
+
 @app.post('/api/auth')
 def auth(form:Login,response:Response,s:Session=Depends(db)):
     name=form.name.lower()
     u=s.scalar(select(User).where(User.name==name))
     if form.signup:
+        if public.PUBLIC:
+            if not form.agreed or len(form.password)<12 or not public.MAIL.fullmatch(form.email):
+                raise HTTPException(400,'Verify your email, accept the terms and use at least 12 characters.')
+            consume(s,form.email.lower(),'signup',form.code,secret,now())
+            if s.get(Contact,form.email.lower()):
+                raise HTTPException(409,'Email already registered. Sign in or reset your password.')
         if u:
             raise HTTPException(409,'Username already taken.')
         u=User(name=name,password=hasher.hash(form.password))
         s.add(u)
+        if public.PUBLIC:
+            try:
+                s.flush()
+            except IntegrityError:
+                raise HTTPException(409,'Username unavailable.')
+            s.add(Contact(email=form.email.lower(),owner=u.id))
     else:
         try:
             if not u or not hasher.verify(u.password,form.password):
@@ -147,19 +254,19 @@ def logout(response:Response,uid=Depends(student),s:Session=Depends(db)):
 
 @app.get('/api/home')
 def home(uid=Depends(student),s:Session=Depends(db)):
-    attempts=s.scalars(select(Attempt).filter_by(owner=uid).order_by(Attempt.started.desc())).all()
+    attempts=s.scalars(select(Attempt).filter_by(owner=uid).where(Attempt.paper.in_(public.ALLOWED)).order_by(Attempt.started.desc())).all()
     for a in attempts:
         if not a.ended and now()>=a.started+duration:
             a.finish(now())
     commit(s)
-    return dict(name=s.get(User,uid).name,papers=NAMES,history=[a.summary() for a in attempts])
+    return dict(name=s.get(User,uid).name,papers=[name if i in public.ALLOWED else '' for i,name in enumerate(NAMES)],history=[a.summary() for a in attempts])
 
 def blank():
     return dict(answers=['']*65,review=[False]*65,visited=[True]+[False]*64,i=0,times=[0]*65,last=now())
 
 @app.post('/api/start/{paper}')
 def start(paper:int,uid=Depends(student),s:Session=Depends(db)):
-    if not 0<=paper<len(PAPERS):
+    if paper not in public.ALLOWED:
         raise HTTPException(404)
     a=s.scalar(select(Attempt).filter_by(owner=uid,active=paper))
     if not a:
@@ -172,7 +279,7 @@ def start(paper:int,uid=Depends(student),s:Session=Depends(db)):
 
 def owned(s,uid,id):
     a=s.scalar(select(Attempt).filter_by(owner=uid,id=id))
-    if not a:
+    if not a or a.paper not in public.ALLOWED:
         raise HTTPException(404,'Attempt unavailable.')
     return a
 
@@ -220,6 +327,12 @@ def update(id:int,body:Action,uid=Depends(student),s:Session=Depends(db)):
     commit(s)
     return a.detail()
 
+@app.get('/api/export')
+def export(uid=Depends(student),s:Session=Depends(db)):
+    done=select(Attempt).filter_by(owner=uid).where(Attempt.ended.is_not(None),Attempt.paper.in_(public.ALLOWED))
+    return [dict(id=a.paper,begin=a.started,ended=a.ended,answers=a.state['answers'],score=a.result['score'])
+            for a in s.scalars(done)]
+
 class Legacy(BaseModel):
     id:int=Field(ge=0,lt=20)
     answers:list[str]=Field(min_length=65,max_length=65)
@@ -228,6 +341,8 @@ class Legacy(BaseModel):
 
 @app.post('/api/import')
 def restore(items:list[Legacy],uid=Depends(student),s:Session=Depends(db)):
+    if len(items)>500 or any(x.id not in public.ALLOWED for x in items):
+        raise HTTPException(400,'Import up to 500 attempts from available papers at a time.')
     existing=set(tuple(r) for r in s.execute(select(Attempt.paper,Attempt.started).filter_by(owner=uid)))
     count=0
     for x in items:
@@ -252,4 +367,8 @@ def calculator():
     return FileResponse(ROOT/'frontend/calculator.js')
 
 app.mount('/assets',StaticFiles(directory=ROOT/'dist'))
-app.mount('/questions',StaticFiles(directory=ROOT/'questions'))
+@app.get('/questions/{paper}-{number}.jpg')
+def question(paper:int,number:int,uid=Depends(student)):
+    if paper not in public.ALLOWED or not 1<=number<=65:
+        raise HTTPException(404)
+    return FileResponse(ROOT/'questions'/f'{paper}-{number}.jpg',media_type='image/jpeg')

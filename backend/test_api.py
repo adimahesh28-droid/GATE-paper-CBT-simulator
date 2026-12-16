@@ -71,4 +71,11 @@ class Suite(unittest.TestCase):
                 self.assertEqual(c.post('/api/import',json=data).json()['count'],1)
                 self.assertEqual(c.post('/api/import',json=data).json()['count'],0)
                 self.assertEqual(c.get('/api/home').json()['history'][0]['score'],0)
+                for paper in range(20):
+                    attempt=c.post(f'/api/start/{paper}').json()
+                    self.assertEqual(len(attempt['questions']),65)
+                    for number in range(1,66):
+                        image=c.get(f'/questions/{paper}-{number}.jpg')
+                        self.assertEqual(image.status_code,200,image.url)
+                        self.assertTrue(image.content.startswith(bytes.fromhex('ffd8')),image.url)
 

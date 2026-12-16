@@ -9,6 +9,6 @@
     "typescript": "^5.9.3"
   },
   "scripts": {
-    "build": "tsc --noEmit --jsx react-jsx --target es2020 --moduleResolution node --skipLibCheck frontend/main.tsx && esbuild frontend/main.tsx --jsx=automatic --bundle --minify --outfile=dist/app.js && tailwindcss -i frontend/app.css -o dist/app.css --content frontend/main.tsx --minify"
+    "build": "tsc --noEmit --jsx react-jsx --target es2020 --moduleResolution node --skipLibCheck frontend/main.tsx && esbuild frontend/main.tsx --jsx=automatic --bundle --minify --outfile=dist/app.js && tailwindcss -i frontend/app.css -o dist/app.css --content frontend/main.tsx,frontend/access.tsx --minify"
   }
 }

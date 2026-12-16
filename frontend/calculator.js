@@ -1,7 +1,9 @@
 const calc=document.getElementById('calc'), $=id=>document.getElementById(id);let deg=true,mem=0
 function calculator(){
  calc.hidden=!calc.hidden;if(calc.hidden)return
- calc.innerHTML=`<div class="row title">Scientific Calculator<button class="push" onclick="calc.hidden=true">×</button></div><input id="display" readonly class="full"><div class="pad">${'DEG MC MR M+ M- sin cos tan ln log asin acos atan √ x² π e ^ ( ) 7 8 9 ÷ ⌫ 4 5 6 × C 1 2 3 − 1/x 0 . ± + ='.split(' ').map(k=>`<button onclick="press(this)">${k}</button>`).join('')}</div>`;deg=true
+ calc.innerHTML=`<div class="row title">Scientific Calculator<button class="push">×</button></div><input id="display" readonly class="full"><div class="pad">${'DEG MC MR M+ M- sin cos tan ln log asin acos atan √ x² π e ^ ( ) 7 8 9 ÷ ⌫ 4 5 6 × C 1 2 3 − 1/x 0 . ± + ='.split(' ').map(k=>`<button>${k}</button>`).join('')}</div>`;deg=true
+ calc.querySelector('.title button').onclick=()=>{calc.hidden=true}
+ calc.querySelectorAll('.pad button').forEach(b=>b.onclick=()=>press(b))
 }
 function evaluate(s){
  const tokens=s.match(/(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?|./g)||[]

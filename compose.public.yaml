@@ -1,0 +1,84 @@
+name: gatearena
+services:
+  edge:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      GATE_DOMAIN: ${GATE_DOMAIN:?Set the site hostname}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - certs:/data
+      - config:/config
+    depends_on:
+      app:
+        condition: service_healthy
+  app:
+    build: .
+    restart: unless-stopped
+    environment:
+      GATE_PUBLIC: "1"
+      GATE_DOMAIN: ${GATE_DOMAIN}
+      JWT_SECRET: ${JWT_SECRET:?Provide a long random secret}
+      PUBLISHED_PAPERS: ${PUBLISHED_PAPERS:?Select approved paper IDs}
+      DATABASE_URL: postgresql+psycopg://gate:${POSTGRES_PASSWORD}@db:5432/practice
+      SMTP_HOST: ${SMTP_HOST:?Set mail host}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:?Set mail username}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:?Set mail password}
+      SMTP_FROM: ${SMTP_FROM:?Set verified sender address}
+      SUPPORT_EMAIL: ${SUPPORT_EMAIL:?Set public contact}
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD","python","-c","import os,urllib.request as u; u.urlopen(u.Request('http://127.0.0.1:8000/health',headers={'Host':os.environ['GATE_DOMAIN']}),timeout=3)"]
+      interval: 15s
+      timeout: 6s
+      retries: 5
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: gate
+      POSTGRES_DB: practice
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Provide a random hex password}
+    volumes:
+      - database:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD","pg_isready","-U","gate","-d","practice"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  backups:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGHOST: db
+      PGDATABASE: practice
+      PGUSER: gate
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - dumps:/backups
+    entrypoint: ["/bin/sh","-ec"]
+    command:
+      - |
+        umask 077
+        while true; do
+          file="/backups/gate-$$(date -u +%F).dump"
+          pg_dump -Fc -f "$$file.tmp"
+          pg_restore -l "$$file.tmp" > /dev/null
+          mv "$$file.tmp" "$$file"
+          find /backups -name 'gate-*.dump' -mtime +6 -delete
+          sleep 86400
+        done
+volumes:
+  database:
+  dumps:
+  config:
+  certs:
