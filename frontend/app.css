@@ -38,3 +38,7 @@ aside{display:flex;flex-direction:column;background:#e6f4ff;min-height:0;border-
 .title{padding:8px 12px;font-weight:bold}.pad{display:grid;grid-template-columns:repeat(4,1fr);gap:5px;width:260px}
 #calc{position:fixed;right:12px;top:12%;background:#eef3f7;padding:8px;box-shadow:0 8px 35px #0004;z-index:15;width:min(355px,94vw)}#calc .pad{width:100%;grid-template-columns:repeat(5,1fr)}#calc button{background:white;color:#103858;padding:8px}#display{text-align:right}
 @media(max-width:767px){.login{grid-template-columns:1fr}.login section{padding:20px}.login section>div:nth-child(2){padding:10px 0}.login h1{font-size:32px;margin:10px 0}.login section>div:last-child{display:none}.stats{grid-template-columns:1fr 1fr;gap:8px}.stats article,.panel{padding:12px}header,nav,.strip{padding:6px;gap:4px}nav{order:3;width:100%;margin:0}main{margin:20px auto;padding:0 10px}.desk{grid-template-columns:1fr}aside{display:none}.visibleSide{display:flex;position:fixed;inset:0 0 0 auto;width:285px;box-shadow:0 0 20px #1234}button,.btn,.exam header button{font-size:12px;padding:7px}td,th{padding:8px}.exam header{padding:4px}.option{padding:10px}.trend progress{width:100%}}
+.password-field{margin:22px 0}
+.password-field label{margin:0}
+.password-field input[name=password]{padding-right:48px}
+.password-field input::-ms-reveal{display:none}

@@ -9,6 +9,23 @@ function Policies(){
  <p>Export completed tests under Results. Deleting your account removes your data from the live database. Copies in backups may remain until those backups expire.</p>
  {settings.contact&&<p>For privacy, corrections or content removal, contact <a className="underline" href={'mailto:'+settings.contact}>{settings.contact}</a>.</p>}</div></details>
 }
+function PasswordField({label, ...props}){
+ const [visible,setVisible]=useState(false)
+ const action=visible?'Hide password':'Show password'
+ return <div className="password-field">
+  <label htmlFor="account-password">{label}</label>
+  <div className="relative">
+   <input {...props} id="account-password" type={visible?'text':'password'} name="password" required/>
+   <button type="button" aria-label={action} title={action}
+    className="absolute inset-y-0 right-0 w-12 grid place-items-center text-slate-600 hover:text-blue-700 rounded"
+    onMouseDown={e=>e.preventDefault()} onClick={()=>setVisible(v=>!v)}>
+    <svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+     {visible?<path d="M3 3l18 18M9.5 5.3Q17 3 22 12q-1 2-3 4M6 6.5Q3 9 2 12q6 10 15 6M10 10a3 3 0 0 0 4 4"/>:<><path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/></>}
+    </svg>
+   </button>
+  </div>
+ </div>
+}
 export function Login({login,busy,api}){
  const [mode,toggle]=useState('login'),[notice,note]=useState(''),[pending,wait]=useState(false)
  const create=mode==='signup',reset=mode==='reset',mail=settings.public&&mode!=='login'
@@ -30,7 +47,7 @@ export function Login({login,busy,api}){
  <button type="button" className="btn" disabled={pending} onClick={()=>{if(email.current?.reportValidity())request('code',{purpose:mode,email:email.current.value})}}>Send verification code</button>
  <label>Verification code<input name="code" required inputMode="numeric" pattern="[0-9]{8}" autoComplete="one-time-code"/></label></>}
  {notice&&<p role="status">{notice}</p>}
- <label>{reset?'New password':'Password'}<input type="password" name="password" required minLength={mail?12:8} maxLength={128} placeholder={'At least '+(mail?12:8)+' characters'} autoComplete={create||reset?'new-password':'current-password'}/></label>
+ <PasswordField label={reset?'New password':'Password'} minLength={mail?12:8} maxLength={128} placeholder={'At least '+(mail?12:8)+' characters'} autoComplete={create||reset?'new-password':'current-password'}/>
  <Policies/>
  {create&&<label><input type="checkbox" name="agreed" required/> I agree to the terms and have read the privacy notice.</label>}
  <button className="primary w-full" disabled={busy||pending}>{reset?'Reset password':create?'Create account':'Sign in'} →</button>
@@ -41,5 +58,5 @@ export function Account({remove}){
  return <><h2>My account</h2><Policies/>
  <details className="my-5"><summary className="text-red-700 cursor-pointer">Delete account</summary>
  <form onSubmit={e=>{e.preventDefault();const password=new FormData(e.currentTarget).get('password');if(confirm('Permanently delete your account and all attempts?'))remove(password)}}>
- <p>This permanently removes your account and history. Export results first.</p><input type="password" required name="password" placeholder="Confirm password"/><button className="btn text-red-700">Delete permanently</button></form></details></>
+ <p>This permanently removes your account and history. Export results first.</p><PasswordField label="Confirm password" autoComplete="current-password"/><button className="btn text-red-700">Delete permanently</button></form></details></>
 }

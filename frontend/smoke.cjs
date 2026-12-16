@@ -8,6 +8,13 @@ const assert=require('node:assert/strict')
  p.setDefaultTimeout(4500)
  const click=name=>p.getByRole('button',{name,exact:true}).first().click()
  await p.goto('http://127.0.0.1:8821')
+ const password=p.locator('[name=password]')
+ await password.fill('sample-pass-123')
+ for(const [action,type] of [['Show','text'],['Hide','password']]){
+  await click(action+' password')
+  assert.equal(await password.getAttribute('type'),type)
+  assert.equal(await password.inputValue(),'sample-pass-123')
+ }
  await click('Create a new account')
  await p.fill('[name=name]','demo'+Date.now())
  await p.fill('[name=password]','testing-pass')
